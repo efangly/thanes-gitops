@@ -6,34 +6,26 @@ metadata:
 data:
   APP_ENV: "production"
   APP_PORT: "8080"
-  # DB already has data on an existing OCI VM; migrations are managed
-  # out-of-band, not on pod start.
+  # Migrations are run by hand (golang-migrate), not on pod start.
   AUTO_MIGRATE: "false"
 
   JWT_ACCESS_TTL: "15m"
   JWT_REFRESH_TTL: "168h"
 
-  # Refresh Cookie (see backend docs/adr/0004-refresh-token-in-httponly-cookie.md).
-  # true because the Gateway's https listener (lims-tls) terminates TLS in
-  # front of this Service - the API itself always sees plain http, but the
-  # browser only ever talks to it over https.
+  # TLS terminates at ingress-nginx; the browser only talks https.
   COOKIE_SECURE: "true"
   CORS_ALLOW_ORIGINS: "https://lims.siamatic.work"
-  # CORS_ALLOW_ORIGINS is deliberately NOT set here: frontend and API share
-  # the same hostname (lims.siamatic.work), split only by path prefix (see
-  # 05-gateway-httproute.yaml) - same-origin requests never hit CORS at all.
-  # Only add this var if a deployment ever splits them onto different
-  # origins/subdomains.
 
-  # Object storage (documents) - OCI Object Storage via its S3-compatible API
-  # (see backend docs/adr/0009-oci-object-storage-via-s3-compat.md).
-  # STORAGE_ENDPOINT = <namespace>.compat.objectstorage.<region>.oraclecloud.com
-  # STORAGE_REGION must be the OCI region id - it's part of the SigV4 signature.
-  # Credentials STORAGE_ACCESS_KEY / STORAGE_SECRET_KEY (an IAM user's Customer
-  # Secret Key) live in the thanes-lims-secrets Secret, not here.
-  # OC43 realm -> domain is oci.thaiaiscloud.com, not oraclecloud.com.
-  STORAGE_ENDPOINT: "ax45vpor5h7p.compat.objectstorage.ap-samutprakan-1.oci.thaiaiscloud.com"
-  STORAGE_REGION: "ap-samutprakan-1"
+  # ingress-nginx runs on every node's host network: trust X-Forwarded-For only
+  # from the pod network and the three node addresses.
+  TRUSTED_PROXIES: "10.42.0.0/16,141.98.17.200,43.229.79.46,45.136.253.235"
+  PROXY_HEADER: "X-Forwarded-For"
+
+  # Object storage (documents) - RustFS (backend docs/adr/0014). The app's key
+  # is in thanes-lims-secrets. Presigned download URLs use STORAGE_ENDPOINT:
+  # files.siamatic.work is the HTTPS front for RustFS (07-files-ingress.yaml).
+  STORAGE_ENDPOINT: "files.siamatic.work"
+  STORAGE_REGION: "us-east-1"
   STORAGE_BUCKET: "lims-bucket"
   STORAGE_USE_SSL: "true"
 
@@ -58,7 +50,7 @@ data:
   # PARTNER_GRPC_ADDR is a bare host:port gRPC dial target, not a URL - no
   # http(s):// scheme. Plaintext (no TLS) for now, a known gap on SMtrack's
   # side (see ADR 0012). PARTNER_API_KEY lives in thanes-lims-secrets, not
-  # here (see 06-external-secret.yaml + SECRETS-OCI-VAULT.md).
+  # here (created by hand, not in git).
   PARTNER_API_ENABLED: "true"
   PARTNER_GRPC_ADDR: "siamatic.thddns.net:50051"
   PARTNER_API_POLL_INTERVAL: "30s"

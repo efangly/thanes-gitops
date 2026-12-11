@@ -1,12 +1,10 @@
 # thanes-lims k8s manifests
 
 Plain Kubernetes manifests (ไม่ใช้ Kustomize/Helm) สำหรับ deploy ระบบ
-**thanes-lims** (frontend + backend API) และ platform resources ที่เกี่ยวข้อง
-ขึ้น Oracle Kubernetes Engine (OKE) โดยใช้ Gateway API (Envoy Gateway) +
-cert-manager สำหรับ TLS และ ArgoCD สำหรับ GitOps
+**thanes-lims** บน RKE2 โดยใช้ ingress-nginx, cert-manager และ ArgoCD
 
-Postgres และ MinIO เป็น external services ที่รันอยู่นอกคลัสเตอร์แล้ว
-(บน OCI VM) — ไม่มีอะไรในนี้ deploy database
+Postgres และ RustFS เป็น external services นอกคลัสเตอร์ ส่วน Secret สร้างด้วย
+`kubectl` (repo นี้เป็น public ห้าม commit ค่า secret)
 
 ## โครงสร้างโปรเจค
 
@@ -22,18 +20,7 @@ Postgres และ MinIO เป็น external services ที่รันอย
 
 ### `platform/`
 
-Resource ระดับคลัสเตอร์ที่ต้อง apply ก่อน และใช้ร่วมกันระหว่าง frontend/backend/ArgoCD:
-
-- `gatewayclass-envoy.yaml` — GatewayClass สำหรับ Envoy Gateway controller
-- `gateway.yaml` — Gateway กลาง (`lims-gateway`) เปิด listener `http` (80),
-  `https` สำหรับ `lims.siamatic.work` (443) และ `https-argocd` สำหรับ
-  `argocd.siamatic.work` (443) พร้อม OCI Load Balancer annotations
-- `cluster-issuer.yaml` — `ClusterIssuer` (Let's Encrypt prod) ใช้ออกใบรับรอง
-  ผ่าน HTTP-01 challenge บน Gateway API
-- `certificate.yaml` — ใบรับรอง TLS สำหรับ `lims.siamatic.work`
-  (ใช้ร่วมกันทั้ง frontend และ backend เพราะ path ต่างกัน)
-- `argocd/` — namespace, Certificate, HTTPRoute (+ redirect), ReferenceGrant
-  และ config patch สำหรับติดตั้ง ArgoCD บนโดเมน `argocd.siamatic.work`
+`cluster-issuer.yaml` (`lims-issuer`) และ `argocd/` (AppProject + Applications)
 
 ### `frontend/`
 
@@ -68,78 +55,20 @@ chatbot microservice ใหม่ (NestJS + LangGraph.js, repo แยกต่�
 ## ลำดับการ Apply
 
 ```sh
-# 1. Platform (cluster-level) resources ก่อน
-kubectl apply -f platform/gatewayclass-envoy.yaml
-kubectl apply -f platform/gateway.yaml
-kubectl apply -f platform/cluster-issuer.yaml   # แก้ email ใน cluster-issuer.yaml ก่อน
-kubectl apply -f platform/certificate.yaml
-
-# 2. ArgoCD (ถ้าต้องใช้ GitOps)
-kubectl apply -f platform/argocd/namespace.yaml
-kubectl apply -f https://raw.githubusercontent.com/argoproj/argo-cd/stable/manifests/install.yaml -n argocd
-kubectl apply -f platform/argocd/cmd-params-patch.yaml
-kubectl rollout restart deployment argocd-server -n argocd
-kubectl apply -f platform/argocd/certificate.yaml
-kubectl apply -f platform/argocd/referencegrant.yaml
-kubectl apply -f platform/argocd/httproute.yaml
-kubectl apply -f platform/argocd/httproute-redirect.yaml
-
-# 3. AppProject + Applications (ให้ ArgoCD ดูแล frontend/backend/mcp-server/chatbot-service ต่อ)
-kubectl apply -f platform/argocd/appproject-lims.yaml
-kubectl apply -f platform/argocd/application-frontend.yaml
-kubectl apply -f platform/argocd/application-backend.yaml
-kubectl apply -f platform/argocd/application-mcp-server.yaml       # ต้องมี backend/ พร้อม MCP_SERVICE_API_KEY ใน vault แล้ว
-kubectl apply -f platform/argocd/application-chatbot-service.yaml  # ต้องมี mcp-server/ พร้อมแล้ว
-# ArgoCD จะ sync ให้เองจากจุดนี้ (automated, prune, selfHeal ปิด)
-# ต้องสร้าง Secret จริงใน OCI Vault ก่อน sync backend/mcp-server/chatbot-service สำเร็จ
-# (ดู backend/SECRETS-OCI-VAULT.md, backend/06-external-secret.yaml, chatbot-service/01-external-secret.yaml)
-```
-
-หรือถ้าไม่ใช้ ArgoCD (apply ตรง ๆ):
-
-```sh
-# Frontend
-kubectl apply -f frontend/
-
-# Backend — ดู placeholder ที่ต้องแก้ก่อนใน backend/README.md
 kubectl apply -f backend/00-namespace.yaml
-kubectl apply -f backend/02-configmap.yaml
-kubectl apply -f backend/06-external-secret.yaml   # ต้องมี Secret จริงใน OCI Vault ก่อน
-kubectl apply -f backend/03-deployment.yaml
-kubectl apply -f backend/04-service.yaml
-kubectl apply -f backend/05-gateway-httproute.yaml
-
-# MCP server — ต้องมี backend/ พร้อมแล้ว (ใช้ ConfigMap/Secret ร่วมกัน)
-kubectl apply -f mcp-server/
-
-# Chatbot service — ต้องมี mcp-server/ พร้อมแล้ว
-kubectl apply -f chatbot-service/
+kubectl apply -f platform/cluster-issuer.yaml
+# สร้าง Secret ตาม backend/README.md
+kubectl apply -f platform/argocd/appproject-lims.yaml
+kubectl apply -f platform/argocd/application-backend.yaml
+kubectl apply -f platform/argocd/application-frontend.yaml
+kubectl apply -f platform/argocd/application-mcp-server.yaml
+kubectl apply -f platform/argocd/application-chatbot-service.yaml
 ```
-
-## ก่อน Apply — สิ่งที่ต้องแก้
-
-- `platform/cluster-issuer.yaml`: `PLACEHOLDER_EMAIL` → อีเมลจริงสำหรับ Let's Encrypt
-- `backend/03-deployment.yaml`: image → Docker Hub repo/tag จริง (bump อัตโนมัติจาก CI)
-- `mcp-server/00-deployment.yaml`: image tag ต้องตรงกับ `backend/03-deployment.yaml` เสมอ (bump คู่กันอัตโนมัติจาก CI ตั้งแต่ release `0.0.19` เป็นต้นไป ซึ่งเป็น release แรกที่มี `./mcp-server` binary)
-- `chatbot-service/02-deployment.yaml`: image → Docker Hub repo/tag จริง (bump อัตโนมัติจาก CI ของ repo `lims-chatbot-service`)
-- Secret ทั้งหมด (`thanes-lims-secrets`, `lims-chatbot-service-secrets`) ไม่ hand-manage แล้ว —
-  มาจาก OCI Vault ผ่าน External Secrets Operator ดู `backend/SECRETS-OCI-VAULT.md`
-  สำหรับ setup ครั้งแรก และต้องเพิ่ม vault key ใหม่ `thanes-lims-mcp-service-api-key`
-  ก่อน apply `backend/06-external-secret.yaml`/`chatbot-service/01-external-secret.yaml`
 
 ## Verify
 
 ```sh
-kubectl get pods -n thanes-lims
-kubectl get gateway,httproute -A
-kubectl get certificate -A
-curl https://lims.siamatic.work/
+kubectl get applications -n argocd
+kubectl get pods,ingress,certificate -n thanes-lims
 curl https://lims.siamatic.work/api/v1/health
-curl https://lims.siamatic.work/ai/chat -X POST -H "Content-Type: application/json" \
-  -H "Authorization: Bearer <access token>" -d '{"question": "..."}'
-curl https://argocd.siamatic.work/
 ```
-
-`kubectl apply --dry-run=client -f <dir>/` ใช้เช็ค syntax ของ manifest
-โดยไม่ต้องมีคลัสเตอร์จริง
-</content>

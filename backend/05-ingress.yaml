@@ -1,0 +1,60 @@
+# One host for the frontend and the API, split by path. DNS for
+# lims.siamatic.work must point at this cluster, or no certificate is issued.
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: thanes-lims
+  namespace: thanes-lims
+  annotations:
+    cert-manager.io/cluster-issuer: lims-issuer
+    # Document uploads; nginx allows only 1m by default.
+    nginx.ingress.kubernetes.io/proxy-body-size: "20m"
+spec:
+  ingressClassName: nginx
+  tls:
+    - hosts: [lims.siamatic.work]
+      secretName: lims-tls
+  rules:
+    - host: lims.siamatic.work
+      http:
+        paths:
+          - path: /api/v1
+            pathType: Prefix
+            backend:
+              service:
+                name: thanes-lims-api
+                port:
+                  number: 80
+          - path: /
+            pathType: Prefix
+            backend:
+              service:
+                name: thanes-lims
+                port:
+                  number: 80
+---
+# Server-Sent Events: no buffering, long-lived connections.
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: thanes-lims-stream
+  namespace: thanes-lims
+  annotations:
+    nginx.ingress.kubernetes.io/proxy-buffering: "off"
+    nginx.ingress.kubernetes.io/proxy-read-timeout: "3600"
+spec:
+  ingressClassName: nginx
+  tls:
+    - hosts: [lims.siamatic.work]
+      secretName: lims-tls
+  rules:
+    - host: lims.siamatic.work
+      http:
+        paths:
+          - path: /api/v1/partner-devices/stream
+            pathType: Prefix
+            backend:
+              service:
+                name: thanes-lims-api
+                port:
+                  number: 80

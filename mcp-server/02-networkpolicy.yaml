@@ -8,11 +8,7 @@
 # service talks to this" an enforced fact instead of an accident of what
 # nothing else happens to try.
 #
-# Requires a CNI that enforces NetworkPolicy (OKE's default Flannel CNI does
-# NOT - see https://docs.oracle.com/iaas/Content/ContEng/Tasks/contengnetworkpolicyconfig.htm.
-# If NetworkPolicy enforcement (e.g. Calico) is not installed on this
-# cluster, this resource is inert - kubectl apply succeeds but has no
-# effect. Confirm enforcement is active before relying on this alone.
+# Enforced by the cluster's CNI (RKE2 canal).
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
 metadata:

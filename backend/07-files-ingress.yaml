@@ -1,0 +1,40 @@
+# HTTPS in front of RustFS, which runs outside the cluster on plain HTTP:9000.
+# Only the app's bucket is routed (path-style S3), so the RustFS admin API is not
+# served on this host. The Host header is passed through unchanged, which keeps
+# presigned URL signatures valid.
+apiVersion: v1
+kind: Service
+metadata:
+  name: rustfs-external
+  namespace: thanes-lims
+spec:
+  type: ExternalName
+  externalName: siamatic.co.th
+  ports:
+    - name: http
+      port: 9000
+---
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: lims-files
+  namespace: thanes-lims
+  annotations:
+    cert-manager.io/cluster-issuer: lims-issuer
+    nginx.ingress.kubernetes.io/proxy-body-size: "20m"
+spec:
+  ingressClassName: nginx
+  tls:
+    - hosts: [files.siamatic.work]
+      secretName: lims-files-tls
+  rules:
+    - host: files.siamatic.work
+      http:
+        paths:
+          - path: /lims-bucket
+            pathType: Prefix
+            backend:
+              service:
+                name: rustfs-external
+                port:
+                  number: 9000
