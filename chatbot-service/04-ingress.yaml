@@ -1,0 +1,28 @@
+# Same host and certificate as the app (../backend/05-ingress.yaml). The service
+# serves POST /chat, so the /ai prefix is stripped: /ai/chat -> /chat.
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: lims-chatbot-service
+  namespace: thanes-lims
+  annotations:
+    nginx.ingress.kubernetes.io/use-regex: "true"
+    nginx.ingress.kubernetes.io/rewrite-target: /$2
+    # LLM answers can take longer than nginx's 60s default.
+    nginx.ingress.kubernetes.io/proxy-read-timeout: "300"
+spec:
+  ingressClassName: nginx
+  tls:
+    - hosts: [lims.siamatic.work]
+      secretName: lims-tls
+  rules:
+    - host: lims.siamatic.work
+      http:
+        paths:
+          - path: /ai(/|$)(.*)
+            pathType: ImplementationSpecific
+            backend:
+              service:
+                name: lims-chatbot-service
+                port:
+                  number: 80
