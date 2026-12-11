@@ -17,4 +17,4 @@ data:
   # Same model id the old Go chatbot POC used by default
   # (backend docs/chatbot-poc-plan.md) - change independently of the Go
   # side now, they're decoupled.
-  CHATBOT_MODEL: "claude-haiku-4-5-20251001"
+  CHATBOT_MODEL: "claude-haiku-5-5"
