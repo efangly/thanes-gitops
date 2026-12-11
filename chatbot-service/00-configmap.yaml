@@ -6,6 +6,9 @@ metadata:
 data:
   PORT: "3000"
 
+  # Production uses Claude (needs ANTHROPIC_API_KEY in the Secret).
+  LLM_PROVIDER: "anthropic"
+
   # In-cluster DNS name for ../mcp-server/'s Service - internal-only, no
   # public ingress (see ../mcp-server/README.md). Streamable HTTP is mounted
   # at the process root, no path prefix.
